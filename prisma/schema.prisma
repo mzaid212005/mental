@@ -1,0 +1,223 @@
+// Prisma Schema for Mental Health Awareness & Crisis Support Platform
+// VTU Topic 43 - Extended with Doctor & Admin Clinical Monitoring
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Helpline {
+  id              String   @id @default(cuid())
+  name            String
+  phoneNumber     String
+  altPhoneNumber  String?
+  description     String
+  category        String   // CRISIS, DEPRESSION, STUDENT_YOUTH, GENERAL, SUBSTANCE_ABUSE, WOMEN
+  scope           String   // NATIONAL, KARNATAKA, REGIONAL
+  operatingHours  String   // e.g., "24/7 (365 Days)" or "08:00 AM - 08:00 PM"
+  is24x7          Boolean  @default(true)
+  languages       String   // Comma separated e.g. "English, Kannada, Hindi"
+  website         String?
+  address         String?
+  tollFree        Boolean  @default(true)
+  verified        Boolean  @default(true)
+  verificationBody String? // e.g., "Ministry of Health & Family Welfare (MoHFW)", "NIMHANS"
+  priority        Int      @default(0) // Higher value = higher display ranking in crisis emergencies
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([category])
+  @@index([scope])
+  @@index([is24x7])
+}
+
+model ClinicalUser {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String
+  name            String
+  role            String   // "ADMIN" or "DOCTOR"
+  specialization  String?  // e.g. "Clinical Psychiatrist", "Child & Adolescent Psychologist"
+  licenseNumber   String?  // Medical / RCI registration e.g. "MCI-48192"
+  hospital        String?  // Institution or clinic
+  bio             String?  // Doctor biography and clinical expertise
+  availableHours  String?  @default("Mon - Sat: 09:00 AM - 06:00 PM IST")
+  isAcceptingPatients Boolean @default(true)
+  phone           String?
+  isActive        Boolean  @default(true)
+  securityScore   Float?   // Google Security API / reCAPTCHA assessment score (0.0 to 1.0)
+  lastLoginAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  assignedPatients Patient[]
+  consultations   ConsultationRequest[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model ConsultationRequest {
+  id                String        @id @default(cuid())
+  patientCode       String        // Unique tracking code for anonymous patient access e.g. "PT-7892"
+  patientId         String?
+  patient           Patient?      @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  doctorId          String?
+  doctor            ClinicalUser? @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+
+  // Patient Intake Info
+  isAnonymous       Boolean       @default(true)
+  patientAlias      String        // Pseudonym or patient name e.g. "Anonymous Student"
+  contactEmail      String?
+  contactPhone      String?
+  preferredLanguage String        @default("English")
+  urgency           String        @default("ROUTINE") // ROUTINE, URGENT, CRISIS
+  chiefComplaint    String        // Reason for seeking clinical assistance
+
+  // Linked Clinical Screening Context
+  assessmentType    String?       // PHQ9 or GAD7
+  assessmentScore   Int?
+  assessmentSeverity String?
+  q9SelfHarmFlag    Boolean       @default(false)
+
+  // Session & Telehealth Status
+  status            String        @default("PENDING") // PENDING, ACCEPTED, COMPLETED, CANCELLED
+  scheduledAt       DateTime?
+  telehealthLink    String?       // Video room link e.g. /telehealth/LunarHaven-xxx
+  doctorMessage     String?       // Personal message / preparation instructions from doctor to patient
+  clinicalSummary   String?       // Post-consultation doctor notes and care plan
+
+  // Treatments, Prescriptions & Suggestions for Patient
+  treatmentPlan     String?       // Therapeutic treatment plan (e.g. CBT protocol, behavioral activation)
+  prescriptions     String?       // Prescriptions or clinical medications/supplements/referrals
+  suggestions       String?       // Actionable suggestions, lifestyle changes & somatic exercises
+  followUpDate      DateTime?     // Recommended follow-up date
+
+  chatMessages      ChatMessage[]
+
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([patientCode])
+  @@index([doctorId])
+  @@index([status])
+  @@index([urgency])
+}
+
+model Patient {
+  id                String   @id @default(cuid())
+  patientCode       String   @unique // e.g. "PT-9412" or pseudonymized ID
+  name              String   // e.g. "Priya S." or "Anonymous Student #402"
+  age               Int?
+  gender            String?
+  contactEmail      String?
+  phone             String?
+  passwordHash      String?
+  isRegistered      Boolean  @default(false)
+  lastLoginAt       DateTime?
+  assignedDoctorId  String?
+  assignedDoctor    ClinicalUser? @relation(fields: [assignedDoctorId], references: [id])
+  clinicalNotes     String?  // Doctor's ongoing clinical observation notes
+  riskStatus        String   @default("LOW") // LOW, MODERATE, HIGH, SEVERE_CRISIS
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  assessments       AssessmentRecord[]
+  moodEntries       MoodRecord[]
+  consultations     ConsultationRequest[]
+  chatMessages      ChatMessage[]
+
+  @@index([contactEmail])
+  @@index([patientCode])
+  @@index([riskStatus])
+  @@index([assignedDoctorId])
+}
+
+model ChatMessage {
+  id              String               @id @default(cuid())
+  consultationId  String?
+  consultation    ConsultationRequest? @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  roomId          String?              // Telehealth room ID or session identifier
+  patientId       String?
+  patient         Patient?             @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  senderRole      String               // "DOCTOR", "PATIENT", "ADMIN", "SYSTEM"
+  senderName      String               // Doctor name (e.g. Dr. Ananya) or Patient Alias
+  content         String
+  isRead          Boolean              @default(false)
+  createdAt       DateTime             @default(now())
+
+  @@index([consultationId])
+  @@index([roomId])
+  @@index([patientId])
+  @@index([createdAt])
+}
+
+model AssessmentRecord {
+  id          String   @id @default(cuid())
+  patientId   String?
+  patient     Patient? @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  type        String   // PHQ9 or GAD7
+  score       Int
+  severity    String   // Minimal, Mild, Moderate, Moderately Severe, Severe
+  crisisFlag  Boolean  @default(false)
+  q9Flag      Boolean  @default(false) // Specific for PHQ-9 self-harm question
+  answers     String?  // JSON string storing question-by-question choices e.g. "[2,1,0,3,1,0,2,1,0]"
+  ipHash      String?  // Salted, anonymized hash
+  doctorNotes String?  // Notes entered by doctor on this specific assessment
+  createdAt   DateTime @default(now())
+
+  @@index([type])
+  @@index([patientId])
+  @@index([createdAt])
+}
+
+model MoodRecord {
+  id              String   @id @default(cuid())
+  patientId       String
+  patient         Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  mood            String   // terrible, bad, neutral, good, great
+  score           Int      // 1 to 5
+  energyLevel     Int      // 1 to 10
+  notes           String?
+  tags            String?  // Comma-separated: "Exams, Sleep, Family"
+  doctorFeedback  String?  // Doctor's clinical observation / supportive advice on this entry
+  reviewedAt      DateTime? // Timestamp when clinician inspected this journal entry
+  createdAt       DateTime @default(now())
+
+  @@index([patientId])
+  @@index([createdAt])
+}
+
+model PsychoEducationResource {
+  id               String   @id @default(cuid())
+  title            String
+  slug             String   @unique
+  category         String   // Academic Stress, Sleep Hygiene, Therapy Guide, Crisis Intervention, Stigma
+  summary          String
+  content          String   // Markdown or rich formatted text
+  author           String?  @default("Clinical Review Board")
+  readTimeMinutes  Int      @default(3)
+  tags             String   // Comma-separated tags
+  published        Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([category])
+}
+
+model MythBuster {
+  id          String   @id @default(cuid())
+  myth        String
+  fact        String
+  explanation String
+  category    String   // University Life, Depression, Therapy, Medication, General
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([category])
+}
